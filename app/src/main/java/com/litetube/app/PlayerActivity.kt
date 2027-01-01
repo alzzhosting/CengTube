@@ -52,6 +52,7 @@ class PlayerActivity : AppCompatActivity() {
     private var cur = 0
     private var gen = 0
     private val tried = HashSet<Int>()
+    private var manualQuality = false
 
     private val header = HeaderAdapter(
         onQuality = { pickQuality() },
@@ -142,6 +143,7 @@ class PlayerActivity : AppCompatActivity() {
         player?.stop()
         tried.clear()
         opts = emptyList()
+        manualQuality = false
         b.err.visibility = View.GONE
         b.loading.visibility = View.VISIBLE
         header.clear()
@@ -259,6 +261,10 @@ class PlayerActivity : AppCompatActivity() {
 
     /** Jika satu stream ditolak (mis. 403), otomatis coba yang lain; utamakan stream 1 file. */
     private fun tryNext(e: PlaybackException) {
+        if (manualQuality) {
+            showError("Kualitas yang dipilih gagal diputar. Coba pilih resolusi lain.")
+            return
+        }
         tried.add(cur)
         val next = opts.indices.firstOrNull { it !in tried && opts[it].audio == null }
             ?: opts.indices.firstOrNull { it !in tried }
@@ -274,11 +280,19 @@ class PlayerActivity : AppCompatActivity() {
 
     private fun pickQuality() {
         if (opts.isEmpty()) return
+        val labels = listOf("Auto") + opts.map { it.label }
+        val selected = if (manualQuality) cur + 1 else 0
         AlertDialog.Builder(this)
-            .setTitle("Kualitas")
-            .setSingleChoiceItems(opts.map { it.label }.toTypedArray(), cur) { d, i ->
+            .setTitle("Kualitas video")
+            .setSingleChoiceItems(labels.toTypedArray(), selected) { d, i ->
                 tried.clear()
-                play(i, player?.currentPosition ?: 0L)
+                if (i == 0) {
+                    manualQuality = false
+                    play(defaultIndex(opts), player?.currentPosition ?: 0L)
+                } else {
+                    manualQuality = true
+                    play(i - 1, player?.currentPosition ?: 0L)
+                }
                 d.dismiss()
             }
             .show()

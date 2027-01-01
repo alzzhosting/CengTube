@@ -49,9 +49,9 @@ object Repo {
         0L
     }
 
-    fun rows(items: List<InfoItem>): List<Row> = items.mapNotNull { i ->
+    fun rows(items: List<InfoItem>, shortsOnly: Boolean = false): List<Row> = items.mapNotNull { i ->
         when (i) {
-            is StreamInfoItem -> Row.Video(
+            is StreamInfoItem -> if (shortsOnly && !i.isShortFormContent) null else Row.Video(
                 title = i.name ?: "",
                 url = i.url,
                 uploader = i.uploaderName ?: "",
@@ -152,6 +152,37 @@ object Repo {
     }
 
     // ---------- video ----------
+    suspend fun shortsFeed(subs: List<Store.Sub>): Paged = withContext(Dispatchers.IO) {
+        if (subs.isEmpty()) return@withContext Paged(emptyList())
+
+        val sem = Semaphore(4)
+        val all = coroutineScope {
+            subs.map { s ->
+                async {
+                    sem.withPermit {
+                        try {
+                            val channel = ChannelInfo.getInfo(yt, s.url)
+                            val tab = channel.tabs.firstOrNull {
+                                it.contentFilters.contains("shorts")
+                            }
+                            if (tab == null) {
+                                emptyList<Row.Video>()
+                            } else {
+                                val result = ChannelTabInfo.getInfo(yt, tab)
+                                rows(result.relatedItems, shortsOnly = true)
+                                    .filterIsInstance<Row.Video>()
+                            }
+                        } catch (e: Exception) {
+                            emptyList<Row.Video>()
+                        }
+                    }
+                }
+            }.awaitAll().flatten()
+        }
+
+        Paged(all.distinctBy { it.url }.sortedByDescending { it.ts })
+    }
+
     suspend fun stream(url: String): StreamInfo = withContext(Dispatchers.IO) {
         StreamInfo.getInfo(yt, url)
     }

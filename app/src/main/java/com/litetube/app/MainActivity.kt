@@ -92,6 +92,9 @@ class MainActivity : AppCompatActivity() {
                 R.id.nav_home -> showHome()
                 R.id.nav_subs -> showSubs()
                 R.id.nav_lib -> showLib()
+                R.id.nav_shorts -> startActivity(
+                    Intent(this, ShortsActivity::class.java)
+                )
             }
             true
         }
