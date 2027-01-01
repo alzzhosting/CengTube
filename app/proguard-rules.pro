@@ -1,0 +1,3 @@
+-dontwarn org.mozilla.javax.script.**
+-keep class org.schabi.newpipe.extractor.** { *; }
+-keep class org.mozilla.javascript.** { *; }
