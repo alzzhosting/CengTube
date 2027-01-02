@@ -152,36 +152,19 @@ object Repo {
     }
 
     // ---------- video ----------
-    suspend fun shortsFeed(subs: List<Store.Sub>): Paged = withContext(Dispatchers.IO) {
-        if (subs.isEmpty()) return@withContext Paged(emptyList())
-
-        val sem = Semaphore(4)
-        val all = coroutineScope {
-            subs.map { s ->
-                async {
-                    sem.withPermit {
-                        try {
-                            val channel = ChannelInfo.getInfo(yt, s.url)
-                            val tab = channel.tabs.firstOrNull {
-                                it.contentFilters.contains("shorts")
-                            }
-                            if (tab == null) {
-                                emptyList<Row.Video>()
-                            } else {
-                                val result = ChannelTabInfo.getInfo(yt, tab)
-                                rows(result.relatedItems, shortsOnly = true)
-                                    .filterIsInstance<Row.Video>()
-                            }
-                        } catch (e: Exception) {
-                            emptyList<Row.Video>()
-                        }
-                    }
-                }
-            }.awaitAll().flatten()
+    // ---------- public shorts feed ----------
+    suspend fun shortsFeed(): Paged = withContext(Dispatchers.IO) {
+        try {
+            val handler = yt.searchQHFactory.fromQuery("#shorts", emptyList(), "")
+            val result = SearchInfo.getInfo(yt, handler)
+            val videos = rows(result.relatedItems, shortsOnly = true)
+                .filterIsInstance<Row.Video>()
+            Paged(videos.distinctBy { it.url }.sortedByDescending { it.ts })
+        } catch (e: Exception) {
+            Paged(emptyList())
         }
-
-        Paged(all.distinctBy { it.url }.sortedByDescending { it.ts })
     }
+
 
     suspend fun stream(url: String): StreamInfo = withContext(Dispatchers.IO) {
         StreamInfo.getInfo(yt, url)

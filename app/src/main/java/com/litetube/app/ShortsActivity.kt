@@ -144,13 +144,13 @@ class ShortsActivity : AppCompatActivity() {
 
         lifecycleScope.launch {
             try {
-                val result = Repo.shortsFeed(Store.subs())
+                val result = Repo.shortsFeed()
                 videos = result.rows.filterIsInstance<Row.Video>()
 
                 if (videos.isEmpty()) {
                     showError(
-                        "Belum ada Shorts dari channel yang kamu subscribe.\n" +
-                            "Subscribe channel yang memiliki tab Shorts, lalu coba lagi."
+                        "Belum ada Shorts publik yang ditemukan.\n" +
+                            "Coba muat ulang beberapa saat lagi."
                     )
                     return@launch
                 }
