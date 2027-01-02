@@ -131,6 +131,7 @@ class ShortsActivity : AppCompatActivity() {
         })
 
         qualityButton.setOnClickListener { pickQuality() }
+        errorView.setOnClickListener { loadFeed() }
         findViewById<View>(R.id.shortsBack).setOnClickListener { finish() }
 
         loadFeed()
@@ -144,13 +145,13 @@ class ShortsActivity : AppCompatActivity() {
 
         lifecycleScope.launch {
             try {
-                val result = Repo.shortsFeed()
+                val result = ShortsRepo.feed()
                 videos = result.rows.filterIsInstance<Row.Video>()
 
                 if (videos.isEmpty()) {
                     showError(
                         "Belum ada Shorts publik yang ditemukan.\n" +
-                            "Coba muat ulang beberapa saat lagi."
+                            "Ketuk layar ini untuk memuat ulang."
                     )
                     return@launch
                 }

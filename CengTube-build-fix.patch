@@ -1,0 +1,22 @@
+diff --git a/build.gradle.kts b/build.gradle.kts
+--- a/build.gradle.kts
++++ b/build.gradle.kts
+@@ -1,4 +1,4 @@
+ plugins {
+-    id("com.android.application") version "8.7.3" apply false
+-    id("org.jetbrains.kotlin.android") version "1.9.24" apply false
++    id("com.android.application") version "8.8.2" apply false
++    id("org.jetbrains.kotlin.android") version "2.5.0" apply false
+ }
+diff --git a/.github/workflows/build.yml b/.github/workflows/build.yml
+--- a/.github/workflows/build.yml
++++ b/.github/workflows/build.yml
+@@ -19,7 +19,7 @@ jobs:
+         run: yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses > /dev/null || true
+       - uses: gradle/actions/setup-gradle@v4
+         with:
+-          gradle-version: '8.9'
++          gradle-version: '8.14'
+ 
+       - name: Build debug APK
+         run: gradle assembleDebug --stacktrace

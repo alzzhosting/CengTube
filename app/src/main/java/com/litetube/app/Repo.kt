@@ -154,15 +154,23 @@ object Repo {
     // ---------- video ----------
     // ---------- public shorts feed ----------
     suspend fun shortsFeed(): Paged = withContext(Dispatchers.IO) {
-        try {
-            val handler = yt.searchQHFactory.fromQuery("#shorts", emptyList(), "")
-            val result = SearchInfo.getInfo(yt, handler)
-            val videos = rows(result.relatedItems, shortsOnly = true)
-                .filterIsInstance<Row.Video>()
-            Paged(videos.distinctBy { it.url }.sortedByDescending { it.ts })
-        } catch (e: Exception) {
-            Paged(emptyList())
+        val queries = listOf("#shorts", "shorts", "#shortsvideo")
+        val found = mutableListOf<Row.Video>()
+
+        for (query in queries) {
+            try {
+                val handler = yt.searchQHFactory.fromQuery(query, emptyList(), "")
+                val result = SearchInfo.getInfo(yt, handler)
+                found.addAll(
+                    rows(result.relatedItems).filterIsInstance<Row.Video>()
+                )
+            } catch (_: Exception) {
+            }
+
+            if (found.size >= 20) break
         }
+
+        Paged(found.distinctBy { it.url }.sortedByDescending { it.ts })
     }
 
 
