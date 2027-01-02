@@ -98,14 +98,16 @@
             style="@style/Widget.MaterialComponents.Button"
             android:layout_width="wrap_content"
             android:layout_height="36dp"
-            android:backgroundTint="@color/surface2"
             android:insetTop="0dp"
             android:insetBottom="0dp"
             android:minWidth="0dp"
             android:textAllCaps="false"
             android:textColor="@color/text"
             android:textSize="13sp"
-            app:cornerRadius="18dp" />
+            app:backgroundTint="#26FFFFFF"
+            app:cornerRadius="18dp"
+            app:strokeColor="#40FFFFFF"
+            app:strokeWidth="1dp" />
 
         <TextView
             android:id="@+id/likes"

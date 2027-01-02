@@ -13,12 +13,14 @@ import androidx.lifecycle.lifecycleScope
 import androidx.media3.common.MediaItem
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
+import androidx.media3.common.VideoSize
 import androidx.media3.datasource.okhttp.OkHttpDataSource
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.hls.HlsMediaSource
 import androidx.media3.exoplayer.source.MediaSource
 import androidx.media3.exoplayer.source.MergingMediaSource
 import androidx.media3.exoplayer.source.ProgressiveMediaSource
+import androidx.media3.ui.AspectRatioFrameLayout
 import androidx.media3.ui.PlayerView
 import androidx.recyclerview.widget.LinearLayoutManager
 import androidx.recyclerview.widget.PagerSnapHelper
@@ -53,14 +55,21 @@ class ShortsActivity : AppCompatActivity() {
     private val http by lazy {
         OkHttpDataSource.Factory(Net.client).setUserAgent(Net.UA)
     }
+    private val prefs by lazy { getSharedPreferences("litetube_shorts", MODE_PRIVATE) }
 
     private var videos: List<Row.Video> = emptyList()
     private var opts: List<Opt> = emptyList()
     private var current = -1
     private var currentOption = 0
     private var generation = 0
-    private var manualQuality = false
     private val tried = mutableSetOf<Int>()
+
+    /** Kualitas pilihan pengguna (tinggi piksel). 0 = Auto. Disimpan & dipakai di SEMUA Shorts. */
+    private var prefHeight = 0
+
+    /** Stream video berikutnya diambil lebih awal supaya geser antar Shorts tidak menunggu. */
+    private val prefetched = LinkedHashMap<String, StreamInfo>()
+    private val prefetching = HashSet<String>()
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -83,6 +92,9 @@ class ShortsActivity : AppCompatActivity() {
         errorView = findViewById(R.id.shortsError)
         qualityButton = findViewById(R.id.shortsQuality)
 
+        prefHeight = prefs.getInt("height", 0)
+        qualityButton.text = qualityLabel()
+
         player = ExoPlayer.Builder(this).build().apply {
             playWhenReady = true
             addListener(object : Player.Listener {
@@ -93,6 +105,15 @@ class ShortsActivity : AppCompatActivity() {
                 override fun onPlaybackStateChanged(state: Int) {
                     if (state == Player.STATE_READY) {
                         loading.visibility = View.GONE
+                    }
+                }
+
+                override fun onVideoSizeChanged(videoSize: VideoSize) {
+                    if (videoSize.width > 0 && videoSize.height > 0) {
+                        // vertikal -> penuhi layar, landscape -> jangan dipotong
+                        playerView.resizeMode =
+                            if (videoSize.width > videoSize.height) AspectRatioFrameLayout.RESIZE_MODE_FIT
+                            else AspectRatioFrameLayout.RESIZE_MODE_ZOOM
                     }
                 }
             })
@@ -139,7 +160,11 @@ class ShortsActivity : AppCompatActivity() {
 
     private class ShortHolder(view: View) : RecyclerView.ViewHolder(view)
 
+    private fun qualityLabel(): String = if (prefHeight == 0) "Auto" else "${prefHeight}p"
+
     private fun loadFeed() {
+        current = -1
+        prefetched.clear()
         loading.visibility = View.VISIBLE
         errorView.visibility = View.GONE
 
@@ -161,7 +186,10 @@ class ShortsActivity : AppCompatActivity() {
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Throwable) {
-                showError("Gagal memuat Shorts: ${e.message ?: e.javaClass.simpleName}")
+                showError(
+                    "Gagal memuat Shorts:\n${e.javaClass.simpleName}: " +
+                        "${e.message?.take(200) ?: ""}\n\nKetuk layar ini untuk mencoba lagi."
+                )
             }
         }
     }
@@ -174,18 +202,17 @@ class ShortsActivity : AppCompatActivity() {
         player.stop()
         tried.clear()
         opts = emptyList()
-        manualQuality = false
 
         titleView.text = item.title
         uploaderView.text = item.uploader
-        qualityButton.text = "Auto"
+        qualityButton.text = qualityLabel()
         loading.visibility = View.VISIBLE
         errorView.visibility = View.GONE
         qualityButton.isEnabled = false
 
         lifecycleScope.launch {
             try {
-                val info = Repo.stream(item.url)
+                val info = prefetched.remove(item.url) ?: Repo.stream(item.url)
                 if (my != generation) return@launch
 
                 val available = buildOpts(info)
@@ -195,13 +222,33 @@ class ShortsActivity : AppCompatActivity() {
 
                 opts = available
                 qualityButton.isEnabled = true
-                play(defaultIndex(available), 0L)
+                play(chooseIndex(available), 0L)
+                prefetchNext(index)
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Throwable) {
                 if (my == generation) {
                     showError("Gagal memutar Shorts: ${e.message ?: e.javaClass.simpleName}")
                 }
+            }
+        }
+    }
+
+    private fun prefetchNext(index: Int) {
+        val next = videos.getOrNull(index + 1) ?: return
+        if (prefetched.containsKey(next.url) || !prefetching.add(next.url)) return
+        lifecycleScope.launch {
+            try {
+                prefetched[next.url] = Repo.stream(next.url)
+                while (prefetched.size > 4) {
+                    prefetched.remove(prefetched.keys.first())
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Throwable) {
+                // prefetch gagal: nanti diambil biasa saat Shorts itu dibuka
+            } finally {
+                prefetching.remove(next.url)
             }
         }
     }
@@ -218,6 +265,8 @@ class ShortsActivity : AppCompatActivity() {
 
     private fun heightOf(stream: VideoStream): Int =
         (stream.resolution ?: "").takeWhile { it.isDigit() }.toIntOrNull() ?: 0
+
+    private fun optHeight(o: Opt): Int = o.video?.let { heightOf(it) } ?: 0
 
     private fun buildOpts(info: StreamInfo): List<Opt> {
         val result = ArrayList<Opt>()
@@ -265,6 +314,27 @@ class ShortsActivity : AppCompatActivity() {
         return if (index >= 0) index else 0
     }
 
+    /** Pilih opsi yang paling dekat dengan [target], utamakan yang tidak melebihi target. */
+    private fun pickFor(list: List<Opt>, target: Int): Int {
+        var best = -1
+        var bestScore = Int.MAX_VALUE
+        for (i in list.indices) {
+            val h = optHeight(list[i])
+            if (h == 0) continue
+            var score = Math.abs(h - target)
+            if (h > target) score += 10_000
+            score = score * 2 + (if (list[i].audio == null) 1 else 0)
+            if (score < bestScore) {
+                bestScore = score
+                best = i
+            }
+        }
+        return if (best >= 0) best else defaultIndex(list)
+    }
+
+    private fun chooseIndex(list: List<Opt>): Int =
+        if (prefHeight == 0) defaultIndex(list) else pickFor(list, prefHeight)
+
     private fun progressive(url: String): MediaSource =
         ProgressiveMediaSource.Factory(http)
             .createMediaSource(MediaItem.fromUri(url))
@@ -293,22 +363,23 @@ class ShortsActivity : AppCompatActivity() {
         player.setMediaSource(source, position)
         player.prepare()
         player.playWhenReady = true
-        qualityButton.text = option.label
+
+        qualityButton.text = when {
+            option.hls != null -> "Live"
+            prefHeight == 0 -> "Auto"
+            else -> "${optHeight(option)}p"
+        }
     }
 
+    /** Stream ditolak (mis. 403): coba otomatis yang lain, utamakan stream 1 file. */
     private fun tryNext(error: PlaybackException) {
-        if (manualQuality) {
-            showError("Kualitas yang dipilih gagal diputar. Pilih resolusi lain.")
-            return
-        }
-
         tried.add(currentOption)
         val next = opts.indices.firstOrNull {
             it !in tried && opts[it].audio == null
         } ?: opts.indices.firstOrNull { it !in tried }
 
         if (next == null) {
-            showError("Semua stream Shorts gagal diputar (${error.errorCodeName}).")
+            showError("Semua stream Shorts ini gagal diputar (${error.errorCodeName}).\nGeser ke Shorts berikutnya.")
             return
         }
 
@@ -319,19 +390,16 @@ class ShortsActivity : AppCompatActivity() {
         if (opts.isEmpty()) return
 
         val labels = listOf("Auto") + opts.map { it.label }
-        val selected = if (manualQuality) currentOption + 1 else 0
+        val selected = if (prefHeight == 0) 0 else currentOption + 1
 
         AlertDialog.Builder(this)
-            .setTitle("Kualitas Shorts")
+            .setTitle("Kualitas Shorts (berlaku untuk semua)")
             .setSingleChoiceItems(labels.toTypedArray(), selected) { dialog, choice ->
+                prefHeight = if (choice == 0) 0 else optHeight(opts[choice - 1])
+                prefs.edit().putInt("height", prefHeight).apply()
                 tried.clear()
-                if (choice == 0) {
-                    manualQuality = false
-                    play(defaultIndex(opts), player.currentPosition)
-                } else {
-                    manualQuality = true
-                    play(choice - 1, player.currentPosition)
-                }
+                val index = if (choice == 0) defaultIndex(opts) else choice - 1
+                play(index, player.currentPosition)
                 dialog.dismiss()
             }
             .show()

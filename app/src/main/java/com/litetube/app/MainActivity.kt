@@ -88,15 +88,18 @@ class MainActivity : AppCompatActivity() {
         }
 
         b.nav.setOnItemSelectedListener { item ->
-            when (item.itemId) {
-                R.id.nav_home -> showHome()
-                R.id.nav_subs -> showSubs()
-                R.id.nav_lib -> showLib()
-                R.id.nav_shorts -> startActivity(
-                    Intent(this, ShortsActivity::class.java)
-                )
+            if (item.itemId == R.id.nav_shorts) {
+                // Shorts membuka layar sendiri; jangan ubah tab yang sedang aktif
+                startActivity(Intent(this, ShortsActivity::class.java))
+                false
+            } else {
+                when (item.itemId) {
+                    R.id.nav_home -> showHome()
+                    R.id.nav_subs -> showSubs()
+                    R.id.nav_lib -> showLib()
+                }
+                true
             }
-            true
         }
         b.nav.setOnItemReselectedListener { item ->
             if (item.itemId == R.id.nav_home && mode == Mode.SEARCH) showHome()
